@@ -1,0 +1,725 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Compax Industrial SCADA Hub</title>
+
+    <!-- Firebase + Charts + PDF Generation -->
+    <script src="https://www.gstatic.com/firebasejs/8.10.0/firebase-app.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/8.10.0/firebase-database.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.5.25/jspdf.plugin.autotable.min.js"></script>
+
+    <style>
+        :root {
+            --bg-primary: #0f172a;
+            --bg-header: #1e293b;
+            --bg-card: #1e293b;
+            --text-primary: #ffffff;
+            --text-secondary: #94a3b8;
+            --border-color: #334155;
+            --input-bg: #334155;
+            --input-border: #475569;
+            --accent-primary: #38bdf8;
+            --accent-hover: #7dd3fc;
+        }
+
+        body.light-theme {
+            --bg-primary: #f8fafc;
+            --bg-header: #ffffff;
+            --bg-card: #ffffff;
+            --text-primary: #0f172a;
+            --text-secondary: #64748b;
+            --border-color: #e2e8f0;
+            --input-bg: #f1f5f9;
+            --input-border: #cbd5e1;
+        }
+
+        body {
+            margin: 0;
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            background: var(--bg-primary);
+            color: var(--text-primary);
+            transition: background 0.3s, color 0.3s;
+        }
+
+        .header-bar {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            padding: 15px 25px;
+            background: var(--bg-header);
+            border-bottom: 2px solid var(--border-color);
+            flex-wrap: wrap;
+            gap: 15px;
+        }
+
+        .controls-group {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            flex-wrap: wrap;
+        }
+
+        select,
+        input,
+        button {
+            background: var(--input-bg);
+            color: var(--text-primary);
+            border: 1px solid var(--input-border);
+            padding: 8px 12px;
+            border-radius: 6px;
+            outline: none;
+            font-size: 14px;
+        }
+
+        button {
+            background: var(--accent-primary);
+            color: #0f172a;
+            font-weight: bold;
+            cursor: pointer;
+            border: none;
+            transition: transform 0.2s, background 0.2s;
+        }
+
+        button:hover {
+            transform: translateY(-1px);
+            filter: brightness(1.1);
+        }
+
+        .theme-toggle {
+            background: transparent;
+            color: var(--text-primary);
+            border: 1px solid var(--border-color);
+            padding: 8px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            border-radius: 50%;
+            width: 35px;
+            height: 35px;
+        }
+
+        .controls-label {
+            color: var(--text-secondary);
+            font-size: 13px;
+            font-weight: 600;
+        }
+
+        .grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+            gap: 15px;
+            padding: 20px;
+        }
+
+        .card {
+            background: var(--bg-card);
+            padding: 20px;
+            border-radius: 12px;
+            text-align: center;
+            border: 1px solid var(--border-color);
+        }
+
+        .card h4 {
+            margin: 0;
+            font-size: 14px;
+            color: var(--text-secondary);
+            text-transform: uppercase;
+        }
+
+        .card p {
+            font-size: 24px;
+            color: var(--accent-primary);
+            font-weight: bold;
+            margin: 10px 0 0;
+        }
+
+        .chart-container {
+            display: grid;
+            grid-template-columns: repeat(2, 1fr);
+            gap: 20px;
+            padding: 0 20px 20px;
+        }
+
+        .chart-box {
+            background: var(--bg-card);
+            padding: 20px;
+            border-radius: 12px;
+            height: 300px;
+            border: 1px solid var(--border-color);
+            cursor: pointer;
+            transition: transform 0.2s;
+            position: relative;
+        }
+
+        .chart-box:hover {
+            transform: scale(1.01);
+            border-color: var(--accent-primary);
+        }
+
+        .data-sheet-container {
+            margin: 0 20px 40px;
+            background: var(--bg-card);
+            border-radius: 12px;
+            border: 1px solid var(--border-color);
+            overflow-x: auto;
+        }
+
+        table {
+            width: 100%;
+            border-collapse: collapse;
+            min-width: 800px;
+        }
+
+        th {
+            background: var(--border-color);
+            padding: 12px;
+            color: var(--text-secondary);
+            font-size: 12px;
+            text-transform: uppercase;
+        }
+
+        td {
+            padding: 12px;
+            border-bottom: 1px solid var(--border-color);
+            text-align: center;
+            font-size: 14px;
+            color: var(--text-primary);
+        }
+
+        tr:hover td {
+            background: rgba(var(--accent-primary), 0.05);
+        }
+
+        /* Modal Styling */
+        #chartModal {
+            display: none;
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background: rgba(15, 23, 42, 0.9);
+            z-index: 1000;
+            justify-content: center;
+            align-items: center;
+            padding: 40px;
+        }
+
+        .modal-content {
+            background: var(--bg-card);
+            width: 90%;
+            height: 80%;
+            border-radius: 12px;
+            position: relative;
+            padding: 30px;
+            border: 1px solid var(--border-color);
+        }
+
+        .close-btn {
+            position: absolute;
+            top: 15px;
+            right: 20px;
+            font-size: 28px;
+            color: var(--text-secondary);
+            cursor: pointer;
+        }
+
+        @media (max-width: 1100px) {
+            .chart-container {
+                grid-template-columns: 1fr;
+            }
+        }
+    </style>
+</head>
+
+<body>
+
+    <div class="header-bar">
+        <div style="display: flex; align-items: center; gap: 15px;">
+            <img src="logo.png" alt="Compax Logo" style="height: 45px; border-radius: 4px;"
+                onerror="this.style.display='none'">
+            <h2 style="margin: 0; font-weight: 600; letter-spacing: 0.5px; font-size: 1.25rem;">COMPAX SCADA</h2>
+        </div>
+
+        <div class="controls-group">
+            <button class="theme-toggle" id="themeToggle" title="Toggle Light/Dark Mode">🌓</button>
+
+            <span class="controls-label">PLC:</span>
+            <select id="plcSelector" onchange="fetchDataByDate()">
+                <option value="ALL">All Machines</option>
+                <option value="PLC1">PLC1</option>
+                <option value="PLC2">PLC2</option>
+                <option value="PLC3">PLC3</option>
+                <option value="PLC4">PLC4</option>
+            </select>
+
+            <span class="controls-label">Range:</span>
+            <select id="rangeSelector" onchange="updateDateInputs()">
+                <option value="daily">Daily</option>
+                <option value="weekly">Weekly</option>
+                <option value="monthly">Monthly</option>
+                <option value="custom">Custom</option>
+            </select>
+
+            <input type="date" id="dateSelector" onchange="fetchDataByDate()">
+            <span id="endDateContainer" style="display:none; align-items: center; gap: 5px;">
+                <span class="controls-label">-</span>
+                <input type="date" id="endDateSelector" onchange="fetchDataByDate()">
+            </span>
+
+            <div
+                style="display:flex; gap: 5px; margin-left: 10px; border-left: 1px solid var(--border-color); padding-left: 15px;">
+                <button id="reportBtn" onclick="generateReport()" title="Download PDF Report"
+                    style="background: #ef4444; color: white;">PDF</button>
+                <button onclick="exportCSV()" title="Download Raw CSV"
+                    style="background: #10b981; color: white;">CSV</button>
+                <button onclick="exportTXT()" title="Download TXT Log"
+                    style="background: #a855f7; color: white;">TXT</button>
+            </div>
+
+            <button onclick="logout()"
+                style="background: transparent; border: 1px solid #f87171; color: #f87171; margin-left: 10px;">Logout</button>
+        </div>
+    </div>
+
+    <div class="grid">
+        <div class="card">
+            <h4>Total Production</h4>
+            <p id="prodTotal">0</p>
+        </div>
+        <div class="card">
+            <h4>Avg Temp</h4>
+            <p id="tempAvg">0</p>
+        </div>
+        <div class="card">
+            <h4>Total Energy</h4>
+            <p id="energyTotal">0</p>
+        </div>
+        <div class="card">
+            <h4>Avg Pressure</h4>
+            <p id="pressureAvg">0</p>
+        </div>
+        <div class="card">
+            <h4>Total Material</h4>
+            <p id="materialTotal">0</p>
+        </div>
+        <div class="card">
+            <h4>Avg Cycle</h4>
+            <p id="cycleAvg">0</p>
+        </div>
+        <div class="card">
+            <h4>Current Recipe</h4>
+            <p id="recipeCurrent">-</p>
+        </div>
+    </div>
+
+    <div class="chart-container">
+        <div class="chart-box" onclick="openFullscreen('prod')"><canvas id="prodChart"></canvas></div>
+        <div class="chart-box" onclick="openFullscreen('temp')"><canvas id="tempChart"></canvas></div>
+        <div class="chart-box" onclick="openFullscreen('energy')"><canvas id="energyChart"></canvas></div>
+        <div class="chart-box" onclick="openFullscreen('cycle')"><canvas id="cycleChart"></canvas></div>
+    </div>
+
+    <div class="data-sheet-container">
+        <table id="mainDataTable">
+            <thead>
+                <tr>
+                    <th>Time/Date</th>
+                    <th>Recipe</th>
+                    <th>Parts</th>
+                    <th>Temp (°C)</th>
+                    <th>Press (Bar)</th>
+                    <th>Energy (kWh)</th>
+                    <th>Material (kg)</th>
+                    <th>Cycle (s)</th>
+                    <th>Status</th>
+                </tr>
+            </thead>
+            <tbody id="tableBody"></tbody>
+        </table>
+    </div>
+
+    <!-- MODAL -->
+    <div id="chartModal">
+        <div class="modal-content">
+            <span class="close-btn" onclick="closeModal()">&times;</span>
+            <canvas id="fullscreenCanvas"></canvas>
+        </div>
+    </div>
+
+    <script>
+        /* Theme Logic */
+        const body = document.body;
+        const themeToggle = document.getElementById('themeToggle');
+        const currentTheme = localStorage.getItem('theme');
+
+        if (currentTheme === 'light') {
+            body.classList.add('light-theme');
+        }
+
+        themeToggle.addEventListener('click', () => {
+            body.classList.toggle('light-theme');
+            const theme = body.classList.contains('light-theme') ? 'light' : 'dark';
+            localStorage.setItem('theme', theme);
+            updateChartColors();
+        });
+
+        function getThemeColors() {
+            const isLight = body.classList.contains('light-theme');
+            return {
+                text: isLight ? '#0f172a' : '#94a3b8',
+                grid: isLight ? '#e2e8f0' : '#334155'
+            };
+        }
+
+        function updateChartColors() {
+            const colors = getThemeColors();
+            Object.values(charts).forEach(chart => {
+                chart.options.plugins.legend.labels.color = colors.text;
+                chart.options.scales.x.ticks.color = colors.text;
+                chart.options.scales.x.grid.color = colors.grid;
+                chart.options.scales.y.ticks.color = colors.text;
+                chart.options.scales.y.grid.color = colors.grid;
+                chart.update();
+            });
+        }
+
+        /* Auth Check */
+        const currentUser = localStorage.getItem('scada_user');
+        if (!currentUser) {
+            window.location.href = 'login.html';
+        }
+
+        function logout() {
+            localStorage.removeItem('scada_user');
+            localStorage.removeItem('scada_role');
+            localStorage.removeItem('scada_login_time');
+            window.location.href = 'login.html';
+        }
+
+        /* Firebase Init */
+        firebase.initializeApp({
+            databaseURL: "https://scada-plc-default-rtdb.asia-southeast1.firebasedatabase.app/"
+        });
+        const db = firebase.database();
+
+        let charts = {};
+        let fsChart = null;
+        let currentRef = null;
+        let aggregatedDataForExport = []; // Used for CSV/TXT
+        let lastSelectedPlc = "ALL";
+
+        // Date Format Helper
+        const fmtDate = (d) => {
+            let m = String(d.getMonth() + 1).padStart(2, '0');
+            let d2 = String(d.getDate()).padStart(2, '0');
+            return `${d.getFullYear()}-${m}-${d2}`;
+        };
+
+        // Initialize default dates
+        const localNow = new Date();
+        document.getElementById('dateSelector').value = fmtDate(localNow);
+        document.getElementById('endDateSelector').value = fmtDate(localNow);
+
+        function updateDateInputs() {
+            const range = document.getElementById('rangeSelector').value;
+            const edc = document.getElementById('endDateContainer');
+            const startInput = document.getElementById('dateSelector');
+            const endInput = document.getElementById('endDateSelector');
+
+            let start = new Date();
+            let end = new Date();
+
+            if (range === 'daily') {
+                edc.style.display = 'none';
+                start = end;
+            } else if (range === 'weekly') {
+                edc.style.display = 'none';
+                start.setDate(start.getDate() - 7);
+            } else if (range === 'monthly') {
+                edc.style.display = 'none';
+                start.setMonth(start.getMonth() - 1);
+            } else {
+                edc.style.display = 'flex';
+                // keep current input values if custom
+                if (startInput.value) start = new Date(startInput.value);
+                if (endInput.value) end = new Date(endInput.value);
+            }
+
+            if (range !== 'custom') {
+                startInput.value = fmtDate(start);
+                endInput.value = fmtDate(end);
+            }
+
+            fetchDataByDate();
+        }
+
+        function createCharts() {
+            const colors = getThemeColors();
+            const options = {
+                responsive: true,
+                maintainAspectRatio: false,
+                animation: { duration: 0 },
+                plugins: { legend: { labels: { color: colors.text } } },
+                scales: {
+                    x: { ticks: { color: colors.text }, grid: { color: colors.grid } },
+                    y: { ticks: { color: colors.text }, grid: { color: colors.grid } }
+                }
+            };
+
+            charts.prod = new Chart(document.getElementById('prodChart'), { type: 'line', data: { labels: [], datasets: [{ label: "Parts", data: [], borderColor: '#38bdf8', backgroundColor: '#38bdf822', fill: true }] }, options });
+            charts.temp = new Chart(document.getElementById('tempChart'), { type: 'line', data: { labels: [], datasets: [{ label: "Temp", data: [], borderColor: '#f87171' }, { label: "Press", data: [], borderColor: '#fbbf24' }] }, options });
+            charts.energy = new Chart(document.getElementById('energyChart'), { type: 'bar', data: { labels: [], datasets: [{ label: "Energy", data: [], backgroundColor: '#4ade80' }, { label: "Material", data: [], backgroundColor: '#a78bfa' }] }, options });
+            charts.cycle = new Chart(document.getElementById('cycleChart'), { type: 'line', data: { labels: [], datasets: [{ label: "Cycle", data: [], borderColor: '#2dd4bf' }] }, options });
+        }
+
+        function openFullscreen(key) {
+            const modal = document.getElementById('chartModal');
+            const ctx = document.getElementById('fullscreenCanvas').getContext('2d');
+            modal.style.display = 'flex';
+            if (fsChart) fsChart.destroy();
+            fsChart = new Chart(ctx, {
+                type: charts[key].config.type,
+                data: JSON.parse(JSON.stringify(charts[key].data)),
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    plugins: { legend: { labels: { color: getThemeColors().text } } },
+                    scales: {
+                        x: { ticks: { color: getThemeColors().text }, grid: { color: getThemeColors().grid } },
+                        y: { ticks: { color: getThemeColors().text }, grid: { color: getThemeColors().grid } }
+                    }
+                }
+            });
+        }
+
+        function closeModal() { document.getElementById('chartModal').style.display = 'none'; }
+
+        function fetchDataByDate() {
+            const startDate = document.getElementById('dateSelector').value;
+            const range = document.getElementById('rangeSelector').value;
+            const endDate = range === 'daily' ? startDate : document.getElementById('endDateSelector').value;
+            const plc = document.getElementById('plcSelector').value;
+            lastSelectedPlc = plc;
+
+            if (currentRef) currentRef.off();
+
+            currentRef = db.ref("Production").orderByChild("Date").startAt(startDate).endAt(endDate);
+            currentRef.on("value", snap => {
+                const raw = snap.val();
+                if (!raw) { resetDashboard(); return; }
+                const filtered = {};
+
+                Object.keys(raw).forEach(k => {
+                    if (plc === "ALL" || raw[k].PLC_ID === plc) {
+                        filtered[k] = raw[k];
+                    }
+                });
+
+                if (Object.keys(filtered).length === 0) {
+                    resetDashboard();
+                    return;
+                }
+                updateUI(filtered, range);
+            });
+        }
+
+        function updateUI(data, rangeMode) {
+            destroyCharts(); createCharts();
+            const hourly = {};
+
+            Object.values(data).forEach(r => {
+                // If daily, group by hour. If multi-day, group by date.
+                let groupKey = rangeMode === 'daily' ? r.Time.substring(0, 2) + ":00" : r.Date;
+
+                if (!hourly[groupKey]) hourly[groupKey] = { pc: 0, t: 0, p: 0, e: 0, m: 0, c: 0, count: 0, recipe: r.RecipeID };
+                hourly[groupKey].pc += +r.PartCount || 0;
+                hourly[groupKey].t += +r.Temperature || 0;
+                hourly[groupKey].p += +r.Pressure || 0;
+                hourly[groupKey].e += +r.Energy_kWh || 0;
+                hourly[groupKey].m += +r.Material_kg || 0;
+                hourly[groupKey].c += +r.CycleTime || 0;
+                hourly[groupKey].count++;
+            });
+
+            let labels = [], p = [], t = [], pr = [], e = [], m = [], c = [];
+            let totalProd = 0, totalTemp = 0, totalPress = 0, totalEnergy = 0, totalMaterial = 0, totalCycle = 0, count = 0, lastRecipe = "-";
+            let tableRows = "";
+            aggregatedDataForExport = [];
+
+            Object.keys(hourly).sort().forEach(h => {
+                const r = hourly[h];
+                const avgT = r.t / r.count, avgP = r.p / r.count, avgC = r.c / r.count;
+                labels.push(h); p.push(r.pc); t.push(avgT); pr.push(avgP); e.push(r.e); m.push(r.m); c.push(avgC);
+                totalProd += r.pc; totalTemp += avgT; totalPress += avgP; totalEnergy += r.e; totalMaterial += r.m; totalCycle += avgC;
+                count++; lastRecipe = r.recipe;
+
+                const trLabel = rangeMode === 'daily' ? h : h; // Show hour or date in table
+                tableRows += `<tr><td>${trLabel}</td><td>${r.recipe || '-'}</td><td>${r.pc}</td><td>${avgT.toFixed(1)}</td><td>${avgP.toFixed(1)}</td><td>${r.e.toFixed(1)}</td><td>${r.m.toFixed(1)}</td><td>${avgC.toFixed(2)}</td><td>Running</td></tr>`;
+
+                aggregatedDataForExport.push({
+                    time: trLabel, recipe: r.recipe || '-', pc: r.pc,
+                    t: avgT.toFixed(1), p: avgP.toFixed(1),
+                    e: r.e.toFixed(1), m: r.m.toFixed(1), c: avgC.toFixed(2)
+                });
+            });
+
+            document.getElementById('tableBody').innerHTML = tableRows;
+            document.getElementById('prodTotal').innerText = totalProd;
+            document.getElementById('tempAvg').innerText = (count > 0 ? (totalTemp / count).toFixed(1) : "0");
+            document.getElementById('energyTotal').innerText = totalEnergy.toFixed(1);
+            document.getElementById('pressureAvg').innerText = (count > 0 ? (totalPress / count).toFixed(1) : "0");
+            document.getElementById('materialTotal').innerText = totalMaterial.toFixed(1);
+            document.getElementById('cycleAvg').innerText = (count > 0 ? (totalCycle / count).toFixed(2) : "0");
+            document.getElementById('recipeCurrent').innerText = lastRecipe;
+
+            charts.prod.data.labels = labels; charts.prod.data.datasets[0].data = p; charts.prod.update();
+            charts.temp.data.labels = labels; charts.temp.data.datasets[0].data = t; charts.temp.data.datasets[1].data = pr; charts.temp.update();
+            charts.energy.data.labels = labels; charts.energy.data.datasets[0].data = e; charts.energy.data.datasets[1].data = m; charts.energy.update();
+            charts.cycle.data.labels = labels; charts.cycle.data.datasets[0].data = c; charts.cycle.update();
+        }
+
+        // ============================
+        // EXPORT FUNCTIONS
+        // ============================
+
+        function exportCSV() {
+            if (!aggregatedDataForExport.length) return alert("No data available to export.");
+            let csv = "Time,Recipe,Parts,Temp(C),Press(Bar),Energy(kWh),Material(kg),Cycle(s)\n";
+            aggregatedDataForExport.forEach(r => {
+                csv += `${r.time},${r.recipe},${r.pc},${r.t},${r.p},${r.e},${r.m},${r.c}\n`;
+            });
+            const blob = new Blob([csv], { type: 'text/csv' });
+            const url = window.URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = `SCADA_Export_${lastSelectedPlc}_${new Date().getTime()}.csv`;
+            a.click();
+        }
+
+        function exportTXT() {
+            if (!aggregatedDataForExport.length) return alert("No data available to export.");
+            let txt = "COMPAX SCADA DATA REPORT\n=========================\n\n";
+            aggregatedDataForExport.forEach(r => {
+                txt += `[${r.time}] Recipe: ${r.recipe} | Parts: ${r.pc} | Temp: ${r.t}C | Press: ${r.p}Bar | Energy: ${r.e}kWh | Material: ${r.m}kg | Cycle: ${r.c}s\n`;
+            });
+            const blob = new Blob([txt], { type: 'text/plain' });
+            const url = window.URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = `SCADA_Export_${lastSelectedPlc}_${new Date().getTime()}.txt`;
+            a.click();
+        }
+
+        async function generateReport() {
+            if (!aggregatedDataForExport.length) return alert("No data available to export.");
+            const { jsPDF } = window.jspdf;
+            const doc = new jsPDF('p', 'mm', 'a4');
+            const plc = document.getElementById('plcSelector').value;
+            const range = document.getElementById('rangeSelector').value;
+            const reportBtn = document.getElementById('reportBtn');
+
+            reportBtn.innerText = "Generating...";
+            reportBtn.disabled = true;
+
+            // 1. Header
+            doc.setFillColor(30, 41, 59);
+            doc.rect(0, 0, 210, 40, 'F');
+            doc.setTextColor(255, 255, 255);
+            doc.setFontSize(22);
+            doc.text("INDUSTRIAL SCADA REPORT", 14, 20);
+            doc.setFontSize(10);
+            doc.text(`PLC Unit: ${plc} | Range: ${range.toUpperCase()}`, 14, 30);
+            doc.text(`Report Timestamp: ${new Date().toLocaleString()}`, 14, 35);
+
+            // 2. KPI Section
+            doc.setTextColor(0, 0, 0);
+            doc.setFontSize(14);
+            doc.text("Performance Summary", 14, 50);
+
+            const kpis = [
+                ["Metric", "Value"],
+                ["Total Production", document.getElementById('prodTotal').innerText],
+                ["Average Temperature", document.getElementById('tempAvg').innerText + " °C"],
+                ["Average Pressure", document.getElementById('pressureAvg').innerText + " Bar"],
+                ["Total Energy Consumption", document.getElementById('energyTotal').innerText + " kWh"],
+                ["Total Material Usage", document.getElementById('materialTotal').innerText + " kg"],
+                ["Current/Last Recipe", document.getElementById('recipeCurrent').innerText]
+            ];
+
+            doc.autoTable({
+                startY: 55,
+                head: [kpis[0]],
+                body: kpis.slice(1),
+                theme: 'striped',
+                headStyles: { fillColor: [51, 65, 85] }
+            });
+
+            // 3. Visual Analytics (Charts)
+            let currentY = doc.lastAutoTable.finalY + 15;
+            doc.setFontSize(14);
+            doc.text("Visual Analytics", 14, currentY);
+            currentY += 5;
+
+            const getChartImage = (canvasId) => {
+                const canvas = document.getElementById(canvasId);
+                return canvas.toDataURL("image/png", 1.0);
+            };
+
+            const chartWidth = 90;
+            const chartHeight = 50;
+
+            try {
+                doc.addImage(getChartImage('prodChart'), 'PNG', 14, currentY, chartWidth, chartHeight);
+                doc.addImage(getChartImage('tempChart'), 'PNG', 106, currentY, chartWidth, chartHeight);
+                currentY += chartHeight + 10;
+                doc.addImage(getChartImage('energyChart'), 'PNG', 14, currentY, chartWidth, chartHeight);
+                doc.addImage(getChartImage('cycleChart'), 'PNG', 106, currentY, chartWidth, chartHeight);
+                currentY += chartHeight + 15;
+            } catch (e) {
+                doc.text("[Chart visuals not available]", 14, currentY + 10);
+            }
+
+            // 4. Data Logs Table
+            doc.addPage();
+            doc.text("Detailed Data Logs", 14, 20);
+            doc.autoTable({
+                html: '#mainDataTable',
+                startY: 25,
+                theme: 'grid',
+                headStyles: { fillColor: [51, 65, 85] },
+                styles: { fontSize: 8 }
+            });
+
+            doc.save(`SCADA_Report_${plc}_${new Date().getTime()}.pdf`);
+            reportBtn.innerText = "PDF";
+            reportBtn.disabled = false;
+        }
+
+        function destroyCharts() { Object.values(charts).forEach(c => { if (c) c.destroy(); }); }
+
+        function resetDashboard() {
+            document.getElementById('tableBody').innerHTML = "<tr><td colspan='9'>No Data Found</td></tr>";
+            document.getElementById('prodTotal').innerText = "0";
+            document.getElementById('tempAvg').innerText = "0";
+            document.getElementById('energyTotal').innerText = "0";
+            document.getElementById('pressureAvg').innerText = "0";
+            document.getElementById('materialTotal').innerText = "0";
+            document.getElementById('cycleAvg').innerText = "0";
+            document.getElementById('recipeCurrent').innerText = "-";
+            aggregatedDataForExport = [];
+            destroyCharts();
+            createCharts();
+        }
+
+        // INIT
+        updateDateInputs();
+    </script>
+</body>
+
+</html>
